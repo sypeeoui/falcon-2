@@ -10,6 +10,16 @@ rand = "0.9.1"
 rayon = "1.10.0"
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
+axum = "0.7"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+tower-http = { version = "0.6", features = ["cors"] }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "engine_api"
+path = "src/bin/engine_api.rs"
 
 [profile.profiling]
 inherits = "release"

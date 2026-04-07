@@ -9,8 +9,8 @@ mod garbage;
 pub mod queue;
 pub mod rng;
 
-pub const BOARD_WIDTH: usize = 4;
-pub const BOARD_HEIGHT: usize = 46;
+pub const BOARD_WIDTH: usize = 10;
+pub const BOARD_HEIGHT: usize = 40;
 pub const BOARD_BUFFER: usize = 20;
 
 pub const BOARD_UPPER_HALF: usize = BOARD_HEIGHT / 2;
@@ -74,16 +74,24 @@ impl CollisionMap {
     let mut states = [[0u64; BOARD_WIDTH + 2]; 4];
 
     for rot in 0usize..4usize {
-      for (dx, dy) in piece.mino.rot(rot as u8) {
-        let dx = *dx as usize;
-        for x in 0..BOARD_WIDTH + 2 {
-          let col = if x >= dx && x - dx < BOARD_WIDTH {
-            board.get(x - dx).copied().unwrap_or(!0u64)
+      let blocks = piece.mino.rot(rot as u8);
+      for x in 0..BOARD_WIDTH + 2 {
+        let mut col_mask = 0u64;
+        for &(bx, by) in blocks {
+          let target_x = x as i32 - bx as i32;
+          if target_x >= 0 && target_x < BOARD_WIDTH as i32 {
+            col_mask |= board[target_x as usize] << by;
+            // Floor collision: if y < by, the block is below row 0.
+            // We set bits 0..by to 1 to force a collision at those y-positions.
+            if by > 0 {
+              col_mask |= (1u64 << by) - 1;
+            }
           } else {
-            !0u64
-          };
-          states[rot][x] |= !(!col << dy);
+            // Out of bounds columns are considered occupied
+            col_mask |= !0u64;
+          }
         }
+        states[rot][x] = col_mask;
       }
     }
 
@@ -626,7 +634,7 @@ impl Game {
       return Spin::None;
     };
 
-    if !self
+    if y <= 0 || !self
       .collision_map
       .test(x as u8, y as u8 - 1, self.piece.rot)
     {
@@ -640,10 +648,9 @@ impl Game {
     let table = table[self.piece.rot as usize];
 
     for i in 0..4 {
-      if self
-        .board
-        .is_occupied(x - table[i].0.0 + 1, y - table[i].0.1 - 1)
-      {
+      let cx = x as i32 + table[i].0.0 as i32 - 1;
+      let cy = y as i32 + table[i].0.1 as i32 - 1;
+      if self.board.is_occupied(cx as i8, cy as i8) {
         corners += 1;
         if let Some((r1, r2)) = table[i].1
           && (self.piece.rot == r1 || self.piece.rot == r2)
@@ -808,10 +815,13 @@ impl Game {
       );
       assert!(
         self.piece.y >= y,
-        "y fail: {} {} {}",
+        "y fail: piece.y={} rel_y={} | piece={} rot={} x={} | blocks={:?}",
         self.piece.y,
         y,
-        self.piece.mino.block_str()
+        self.piece.mino.str(),
+        self.piece.rot,
+        self.piece.x,
+        blocks
       );
       self
         .board
@@ -921,4 +931,53 @@ impl Game {
 
     (sent, clear_type)
   }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::data::Mino;
+
+    #[test]
+    fn test_detect_spin_no_overflow_at_bottom() {
+        let queue = [Mino::I; 32];
+        let mut game = Game::new(Mino::T, queue);
+        
+        // Force piece to y=0
+        game.piece.y = 0;
+        game.piece.x = 0;
+        game.regen_collision_map();
+        
+        // This should not panic
+        let _ = game.detect_spin(false);
+    }
+
+    #[test]
+    fn test_detect_spin_no_overflow_at_top() {
+        let queue = [Mino::I; 32];
+        let mut game = Game::new(Mino::T, queue);
+        
+        game.piece.y = BOARD_HEIGHT as u8 - 1;
+        game.piece.x = BOARD_WIDTH as u8 - 1;
+        game.regen_collision_map();
+        
+        let _ = game.detect_spin(false);
+    }
+
+    #[test]
+    fn test_soft_drop_no_overflow_at_bottom() {
+        let queue = [Mino::I; 32];
+        let mut game = Game::new(Mino::I, queue);
+        
+        // Piece I at rot 0: [(0, 1), (1, 1), (2, 1), (3, 1)]
+        // Rel y are all 1.
+        // If piece.y = 1, absolute blocks are at 1 - 1 = 0.
+        // If piece.y = 0, absolute blocks are at 0 - 1 = -1 (COLLISION).
+        
+        game.piece.y = 5;
+        game.regen_collision_map();
+        game.soft_drop();
+        
+        assert_eq!(game.piece.y, 1, "Piece I should stop at y=1 (blocks at y=0)");
+    }
 }

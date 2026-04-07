@@ -22,7 +22,7 @@ fn play_match(config: &GameConfig, w1: &Weights, w2: &Weights) -> u8 {
 
   loop {
     // player 1’s move
-    let mv1 = match search::beam_search(g1.clone(), config, 7, w1) {
+    let mv1 = match search::beam_search(g1.clone(), config, 7, w1, 2000) {
       None => return 2, // p1 loses
       Some(play) => play.0,
     };
@@ -41,7 +41,7 @@ fn play_match(config: &GameConfig, w1: &Weights, w2: &Weights) -> u8 {
     let send1 = g1.hard_drop(config).0;
 
     // player 2’s move
-    let mv2 = match search::beam_search(g2.clone(), config, 7, w2) {
+    let mv2 = match search::beam_search(g2.clone(), config, 7, w2, 2000) {
       None => return 1, // p2 loses
       Some(play) => play.0,
     };

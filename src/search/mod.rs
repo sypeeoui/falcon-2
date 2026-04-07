@@ -693,8 +693,6 @@ use std::collections::BinaryHeap;
 // `expand(&mut Game, &GameConfig, &mut [u64;2048], &mut [(u8,u8,u8,Spin);512]) -> (usize, _)`,
 // and `eval(&Game, u16, Vec<Spin>) -> i32` are defined elsewhere.
 
-const BEAM_WIDTH: usize = 2000;
-
 #[derive(Clone)]
 struct Candidate {
   state: SearchState,
@@ -727,6 +725,7 @@ pub fn beam_search(
   config: &GameConfig,
   max_depth: u8,
   weights: &Weights,
+  beam_width: usize,
 ) -> Option<((u8, u8, u8, bool, Spin), Game)> {
   // Initial SearchState
   let init_state = SearchState {
@@ -738,8 +737,8 @@ pub fn beam_search(
   };
   let init_score = eval(weights, &root_game, 0, Vec::new());
 
-  // Beam as min-heap of size BEAM_WIDTH
-  let mut beam: BinaryHeap<Reverse<Candidate>> = BinaryHeap::with_capacity(BEAM_WIDTH);
+  // Beam as min-heap of size beam_width
+  let mut beam: BinaryHeap<Reverse<Candidate>> = BinaryHeap::with_capacity(beam_width);
   beam.push(Reverse(Candidate {
     state: init_state,
     score: init_score,
@@ -750,7 +749,7 @@ pub fn beam_search(
 
   // Iterate placements
   for depth in 0..max_depth {
-    let mut next_beam: BinaryHeap<Reverse<Candidate>> = BinaryHeap::with_capacity(BEAM_WIDTH);
+    let mut next_beam: BinaryHeap<Reverse<Candidate>> = BinaryHeap::with_capacity(beam_width);
 
     while let Some(Reverse(cand)) = beam.pop() {
       for n in 0..=1 {
@@ -760,10 +759,11 @@ pub fn beam_search(
           game_copy.hold();
           game_copy.regen_collision_map();
         }
-        // Expand moves
-        let moves = expand(&mut game_copy, config, &mut passed, &mut res_buf);
 
-        for i in 0..moves.0 {
+        // Expand moves
+        let (moves_count, _) = expand(&mut game_copy, config, &mut passed, &mut res_buf);
+
+        for i in 0..moves_count {
           let (x, y, rot, spin) = res_buf[i];
           let mut g2 = game_copy.clone();
           g2.piece.x = x;
@@ -772,12 +772,12 @@ pub fn beam_search(
           g2.spin = spin;
 
           let (lines, clear) = g2.hard_drop(config);
-          g2.regen_collision_map();
+          g2.regen_collision_map(); 
+
           if g2.topped_out() {
             continue;
           }
 
-          // Build next SearchState
           let mut next_clears = cand.state.clears.clone();
           if let Some(c) = clear {
             next_clears.push(c);
@@ -786,22 +786,22 @@ pub fn beam_search(
           let next_depth = cand.state.depth + 1;
           let next_first = cand.state.first_move.or(Some((x, y, rot, n == 1, spin)));
 
-          let next_state = SearchState {
-            game: g2.clone(),
-            depth: next_depth,
-            lines_sent: next_sent,
-            clears: next_clears.clone(),
-            first_move: next_first,
-          };
+          // Evaluation MUST use next_sent and next_clears to match original behavior
+          let score = eval(weights, &g2, next_sent, next_clears.clone()); 
 
-          let score = eval(weights, &g2, next_sent, next_clears);
           let candidate = Candidate {
-            state: next_state,
+            state: SearchState {
+              game: g2,
+              depth: next_depth,
+              lines_sent: next_sent,
+              clears: next_clears,
+              first_move: next_first,
+            },
             score,
           };
 
           // Insert into next beam with pruning
-          if next_beam.len() < BEAM_WIDTH {
+          if next_beam.len() < beam_width {
             next_beam.push(Reverse(candidate));
           } else if let Some(Reverse(worst)) = next_beam.peek() {
             if score > worst.score {

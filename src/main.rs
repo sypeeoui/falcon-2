@@ -1,36 +1,30 @@
-mod game;
-pub mod keyfinder;
-pub mod trainer;
-
-use game::{
-  data::{Spin, Spins},
+use falcon_2::game::{
+  data::Spins,
   queue::{Bag, Queue},
 };
-use keyfinder::get_keys;
+use falcon_2::keyfinder::get_keys;
 use std::time::Instant;
 
 use rand;
 
-mod search;
-
-mod protocol;
-
 fn main() {
-  // futures::executor::block_on(protocol::start_server());
+  // futures::executor::block_on(falcon_2::protocol::start_server());
 
   tests::test_expansion();
 }
 
 pub mod tests {
   use super::*;
-  use crate::{
-    game::{
-      BOARD_HEIGHT, BOARD_WIDTH, Game,
-      data::{KickTable, Mino},
-      print_board,
-    },
-    search::eval::{WEIGHTS_4W, WEIGHTS_HANDTUNED},
+  use falcon_2::game::{
+    BOARD_HEIGHT, BOARD_WIDTH, Game,
+    data::{KickTable, Mino, Spin},
   };
+  use falcon_2::search::{
+    self,
+    eval::WEIGHTS_HANDTUNED,
+  };
+  use falcon_2::game;
+  use falcon_2::trainer;
 
   pub fn init() -> (game::GameConfig, Queue, Game) {
     let config = game::GameConfig {
@@ -222,7 +216,7 @@ pub mod tests {
     for i in 0..iters + 5 {
       let g = game.clone();
       let start = Instant::now();
-      let res = search::beam_search(g, config, 10, &WEIGHTS_HANDTUNED).unwrap();
+      let res = search::beam_search(g, config, 10, &WEIGHTS_HANDTUNED, 2000).unwrap();
       let duration = start.elapsed();
       if i == iters + 5 - 1 {
         let g = res.1.clone();
@@ -263,7 +257,7 @@ pub mod tests {
         game.queue
       );
       let start = Instant::now();
-      let res = search::beam_search(game.clone(), config, 10, &WEIGHTS_HANDTUNED);
+      let res = search::beam_search(game.clone(), config, 10, &WEIGHTS_HANDTUNED, 2000);
       let elapsed = start.elapsed();
       if res.is_none() {
         println!("NO SOLUTION FOUND");
@@ -300,26 +294,6 @@ pub mod tests {
 
       attack += game.hard_drop(config).0;
       game.regen_collision_map();
-
-      // if count % 15 == 0 {
-      //   // clean
-      //   if rand::random_bool(1.0) {
-      //     game.garbage.push_back(Garbage {
-      //       amt: 4,
-      //       col: rand::random::<u8>() % 10,
-      //       time: 0,
-      //     });
-      //   } else {
-      //     // cheese
-      //     for _ in 0..2 {
-      //       game.garbage.push_back(Garbage {
-      //         amt: 1,
-      //         col: rand::random::<u8>() % 10,
-      //         time: 0,
-      //       });
-      //     }
-      //   }
-      // }
 
       queue.shift();
       game.queue_ptr = 0;
